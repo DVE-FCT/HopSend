@@ -254,3 +254,30 @@ func TestAgentConfigRejectsUnknownFieldsAndInvalidScope(t *testing.T) {
 		t.Fatal("unknown configuration accepted")
 	}
 }
+
+// restartAgentFixture reuses the original TLS/API identity with a fresh server
+// and database connection. The caller closes the original first.
+func restartAgentFixture(t *testing.T, original agentFixture) *nodeclient.Client {
+	t.Helper()
+	server, err := httpapi.New(original.config)
+	if err != nil {
+		t.Fatal("receiver cannot reopen persisted state", err)
+	}
+	pair, err := tls.LoadX509KeyPair(original.config.CertificateFile, original.config.KeyFile)
+	if err != nil {
+		server.Close()
+		t.Fatal(err)
+	}
+	https := httptest.NewUnstartedServer(server.HTTP.Handler)
+	https.TLS = server.HTTP.TLSConfig.Clone()
+	https.TLS.Certificates = []tls.Certificate{pair}
+	https.StartTLS()
+	client, err := nodeclient.New(nodeclient.Config{URL: https.URL, CACertificate: original.ca, TokenFile: original.token})
+	if err != nil {
+		https.Close()
+		server.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close(); https.Close(); server.Close() })
+	return client
+}
