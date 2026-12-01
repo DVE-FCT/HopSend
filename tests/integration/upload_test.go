@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -182,25 +180,7 @@ func TestReceiverRestartReconcilesPublicationBetweenLinkAndCommit(t *testing.T) 
 	// Recreate the receiving server and its DB connection, with no cached session.
 	agent.server.Close()
 	_ = agent.app.Close()
-	srv, err := httpapi.New(agent.config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-	pair, err := tls.LoadX509KeyPair(agent.config.CertificateFile, agent.config.KeyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewUnstartedServer(srv.HTTP.Handler)
-	ts.TLS = srv.HTTP.TLSConfig.Clone()
-	ts.TLS.Certificates = []tls.Certificate{pair}
-	ts.StartTLS()
-	defer ts.Close()
-	restarted, err := nodeclient.New(nodeclient.Config{URL: ts.URL, CACertificate: agent.ca, TokenFile: agent.token})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer restarted.Close()
+	restarted := restartAgentFixture(t, agent)
 	status, err := restarted.UploadStatus(ctx, session.ID)
 	if err != nil || status.State != "completed" || status.SHA256 != m.ContentID {
 		t.Fatal("publication not reconciled", status, err)
